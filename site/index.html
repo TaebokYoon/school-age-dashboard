@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>학령인구 현황</title>
+<meta name="claude:search" content="전국 229개 시군구의 초·중·고 학년별 학생 수를 대학 입학 학년도별로 보여주는 대시보드. 기준연도와 지역을 고르면 막대그래프, 지도, 표가 함께 바뀌고 지난 연도 자료와 비교할 수 있다. 흰 바탕에 파란색 지도와 막대로 구성된 입학자원 분석 화면.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="top"><h1>학령인구 현황</h1><p>서일대학교 AIIR 센터</p></div>
+  <p id="finding" aria-live="polite">자료를 불러오는 중입니다.</p>
+</header>
+
+<form id="filters" aria-label="조회 조건">
+  <label>기준연도<select id="year"></select></label>
+  <label>비교연도<select id="compare"></select></label>
+  <label>지역<select id="scope"></select></label>
+  <label>시군구<select id="sgg"></select></label>
+  <button type="button" id="reset">처음으로</button>
+</form>
+
+<main>
+  <section class="cohort">
+    <div class="head"><h2 id="cohortTitle">입학 학년도별 학생 수</h2><div class="key" id="cohortKey"></div></div>
+    <div id="bars"></div>
+    <p class="note" id="check"></p>
+  </section>
+
+  <section class="map">
+    <div class="head"><h2 id="mapTitle">지도</h2>
+      <div class="seg" role="group" aria-label="지도 표시 값">
+        <button type="button" id="m-count" data-metric="count">학생 수</button><button type="button" id="m-change" data-metric="change">고3 대비 증감</button>
+      </div></div>
+    <div id="mapBox"><svg id="map" role="img" aria-label="시군구별 색칠 지도. 같은 값을 옆의 표에서 볼 수 있습니다."></svg>
+      <button type="button" id="back" hidden>전국 보기</button></div>
+    <div id="legend"></div>
+    <p class="note">울릉도와 독도는 육지 가까이 옮겨 그렸습니다.</p>
+  </section>
+
+  <section class="list">
+    <div class="head"><h2 id="tableTitle">지역별 표</h2>
+      <div class="seg" role="group" aria-label="표 단위">
+        <button type="button" id="u-sido" data-unit="sido">시도</button><button type="button" id="u-sgg" data-unit="sgg">시군구</button>
+      </div></div>
+    <div class="tools"><input id="q" type="search" placeholder="지역 이름 검색" aria-label="지역 이름 검색"><button type="button" id="copy">표 복사</button></div>
+    <div class="scroll" id="tableBox" tabindex="0" aria-label="지역별 표"><table><thead><tr id="thead"></tr></thead><tbody id="tbody"></tbody></table></div>
+    <p class="note" id="tableNote"></p>
+  </section>
+</main>
+
+<footer>
+  <p><b>자료</b> 한국교육개발원 교육통계서비스(KESS), 유초중등 학교별 주요 현황, 매년 4월 1일 기준. 초·중·고등학교만 집계하며 특수·각종·방송통신학교는 제외합니다.</p>
+  <p><b>해석</b> 입학 학년도는 현재 학년이 그대로 진급한다고 본 값입니다. 전출입, 학업중단, 재수, 진학률은 반영하지 않으며 학교 소재지 기준입니다.</p>
+  <p><b>행정구역</b> 2026년 4월 1일 기준입니다. 2023년 자료의 군위군은 대구로 옮겨 집계했고, 2026년 7월의 전남광주통합특별시 출범과 인천 자치구 개편은 반영 전입니다.</p>
+  <p><b>지도</b> 통계청 통계지리정보서비스(SGIS)가 공공누리 제1유형으로 개방한 경계를 가공(<a href="https://github.com/vuski/admdongkor">vuski/admdongkor</a>, CC BY 4.0)한 뒤 단순화했습니다.</p>
+</footer>
+<div id="tip" role="tooltip" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

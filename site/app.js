@@ -1,0 +1,204 @@
+import { GRADES, entryYear, inScope, total, change, align, regions, quantiles, bin } from './model.js';
+
+const $ = id => document.getElementById(id);
+const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const num = n => n.toLocaleString('ko-KR');
+const pct = p => (p === null ? '–' : `${p > 0 ? '+' : p < 0 ? '−' : ''}${Math.abs(p).toFixed(1)}%`);
+const KEY = 'school-age-dashboard';
+const DIVERGE = [-45, -25, -10, 10, 25, 45];
+const SCOPES = { all: '전국', capital: '수도권', other: '비수도권' };
+
+async function load(name) {
+  const r = await fetch(name);
+  if (!r.ok) throw new Error(`${name} ${r.status}`);
+  return r.json();
+}
+
+function start(rows, shapes) {
+  const years = [...new Set(rows.map(r => r.y))].sort((a, b) => b - a);
+  const sidos = [...new Set(rows.map(r => r.s))];
+  const areas = shapes.filter(s => s.g), outlines = shapes.filter(s => !s.g);
+  const first = { year: years[0], compare: years.at(-1), scope: 'all', sgg: '', grade: 0, metric: 'count', unit: 'sido', sort: 'n', desc: true, q: '' };
+  let st = { ...first };
+  try { st = clean({ ...first, ...JSON.parse(localStorage.getItem(KEY)) }); } catch { /* 저장값 없음 */ }
+
+  // 저장된 값이 지금 자료에 없으면 기본값으로 되돌린다
+  function clean(s) {
+    if (!years.includes(s.year)) s.year = first.year;
+    if (!(s.compare < s.year && years.includes(s.compare))) s.compare = 0;
+    if (!SCOPES[s.scope] && !sidos.includes(s.scope)) s.scope = 'all';
+    if (!rows.some(r => r.s === s.scope && r.g === s.sgg)) s.sgg = '';
+    if (!(s.grade >= 0 && s.grade < 12)) s.grade = 0;
+    if (!['count', 'change'].includes(s.metric)) s.metric = 'count';
+    if (!['sido', 'sgg'].includes(s.unit)) s.unit = 'sido';
+    if (!['name', 'n', 'p', 'share'].includes(s.sort)) s.sort = 'n';
+    s.q = String(s.q ?? '');
+    return s;
+  }
+  function set(patch) {
+    st = clean({ ...st, ...patch });
+    try { localStorage.setItem(KEY, JSON.stringify({ ...st, q: '' })); } catch { /* 저장 불가 환경 */ }
+    draw();
+  }
+  const isSido = () => sidos.includes(st.scope);
+  // 고3을 고르면 '고3 대비'는 모두 0%이므로 학생 수만 보여준다
+  const metric = () => (st.grade ? st.metric : 'count');
+  const place = () => (st.sgg && st.sgg !== st.scope ? `${st.scope} ${st.sgg}` : SCOPES[st.scope] ?? st.scope);
+  const options = (list, now) => list.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(now) ? ' selected' : ''}>${esc(t)}</option>`).join('');
+  const cohort = () => `${GRADES[st.grade]}(${entryYear(st.year, st.grade)}학년도)`;
+
+  function drawFilters() {
+    $('year').innerHTML = options(years.map(y => [y, `${y}년`]), st.year);
+    $('compare').innerHTML = options([[0, '비교 안 함'], ...years.filter(y => y < st.year).map(y => [y, `${y}년`])], st.compare);
+    $('scope').innerHTML = options([...Object.entries(SCOPES), ...sidos.map(s => [s, s])], st.scope);
+    const list = rows.filter(r => r.y === st.year && r.s === st.scope).map(r => [r.g, r.g]);
+    $('sgg').innerHTML = options([['', isSido() ? '전체' : '시도를 먼저 선택'], ...list], st.sgg);
+    $('sgg').disabled = !isSido();
+    for (const b of document.querySelectorAll('[data-metric]')) b.setAttribute('aria-pressed', b.dataset.metric === metric());
+    $('m-change').disabled = !st.grade;
+    for (const b of document.querySelectorAll('[data-unit]')) b.setAttribute('aria-pressed', b.dataset.unit === st.unit);
+    if ($('q').value !== st.q) $('q').value = st.q;
+  }
+
+  function drawCohort() {
+    const t = total(rows, st.year, st.scope, st.sgg);
+    const old = st.compare ? align(st.year, st.compare, total(rows, st.compare, st.scope, st.sgg)) : Array(12).fill(null);
+    const max = Math.max(...t, ...old.map(x => x ?? 0), 1) * 1.02;
+    const last = change(t[11], t[0]);
+    $('finding').textContent = last === null ? `${place()}에는 고3 학생이 없습니다.`
+      : `${place()} 입학자원은 ${entryYear(st.year, 0)}학년도 ${num(t[0])}명에서 ${entryYear(st.year, 11)}학년도 ${num(t[11])}명으로 ${Math.abs(last).toFixed(1)}% ${last < 0 ? '줄어듭니다' : '늘어납니다'}`;
+    $('cohortTitle').textContent = `${place()} 입학 학년도별 학생 수`;
+    $('cohortKey').innerHTML = `<span><i></i>${st.year}년 자료(%는 고3 대비)</span>${st.compare ? `<span><i class="cmp"></i>${st.compare}년 자료로 본 같은 학년도</span>` : ''}`;
+    $('bars').innerHTML = GRADES.map((g, i) => {
+      const o = old[i], h = (t[i] / max) * 100;
+      const label = `${entryYear(st.year, i)}학년도, 현재 ${g}, ${num(t[i])}명, 고3 대비 ${pct(change(t[i], t[0]))}${o === null ? '' : `, ${st.compare}년 자료로는 ${num(o)}명`}`;
+      return `<button type="button" class="col" id="g${i}" data-grade="${i}" aria-pressed="${i === st.grade}" aria-label="${label}">
+        <span class="val"><span class="n">${num(t[i])}</span> <span class="p">${i ? pct(change(t[i], t[0])) : '기준'}</span></span>
+        <span class="plot" style="--w:${h}%;--c:${((o ?? 0) / max) * 100}%"><b style="height:${h}%"></b>${o === null ? '' : `<i style="bottom:${(o / max) * 100}%"></i>`}</span>
+        <span class="x">${entryYear(st.year, i)}<span>${g}</span></span></button>`;
+    }).join('');
+    const c = $('check');
+    c.hidden = !st.compare || !old[0];
+    if (!c.hidden) {
+      const was = GRADES[st.year - st.compare];
+      c.textContent = `${st.compare}년에 ${was}였던 ${entryYear(st.year, 0)}학년도 입학자원은 당시 ${num(old[0])}명이었고, 고3이 된 ${st.year}년에는 ${num(t[0])}명입니다(${pct(change(t[0], old[0]))}). 단순 진급으로 본 수치는 이만큼 달라질 수 있습니다.`;
+    }
+    return t;
+  }
+
+  let tips = new Map();
+  function drawMap() {
+    const data = regions(rows, st.year, 'all', 'sgg');
+    const value = r => (metric() === 'count' ? r.v[st.grade] : change(r.v[st.grade], r.v[0]));
+    const inside = data.filter(r => inScope(r, st.scope));
+    const breaks = metric() === 'count' ? quantiles(inside.map(value), 6) : DIVERGE;
+    const color = x => (x === null ? 'var(--none)' : `var(--${metric() === 'count' ? 's' : 'd'}${bin(x, breaks)})`);
+    const by = new Map(data.map(r => [`${r.s}|${r.g}`, r]));
+    tips = new Map();
+    const paths = areas.map((a, i) => {
+      const r = by.get(`${a.s}|${a.g}`), on = r && inScope(r, st.scope);
+      if (r) tips.set(String(i), r);
+      return `<path class="a${on ? '' : ' out'}" data-i="${i}" d="${a.d}" style="fill:${r ? color(value(r)) : 'var(--none)'}"/>`;
+    }).join('');
+    // 지도 범위: 시도를 고르면 확대, 전국·권역은 전체
+    const o = isSido() ? outlines.find(x => x.s === st.scope).b : [0, 0, Math.max(...outlines.map(x => x.b[2])), 1000];
+    // 인천은 먼 섬을 빼고 확대한다
+    const x0 = st.scope === '인천' ? Math.max(o[0], 170) : o[0];
+    const w = o[2] - x0, h = o[3] - o[1], pad = Math.max(w, h) * 0.04;
+    const svg = $('map');
+    svg.setAttribute('viewBox', `${x0 - pad} ${o[1] - pad} ${w + pad * 2} ${h + pad * 2}`);
+    const px = Math.max((w + pad * 2) / svg.clientWidth, (h + pad * 2) / svg.clientHeight) || 1;
+    const named = !isSido() ? outlines.map(x => [x.s, center(x.s)]) : areas.filter(a => a.s === st.scope && a.b[2] - a.b[0] > 40 * px).map(a => [a.g, a.c]);
+    const sel = areas.find(a => a.s === st.scope && a.g === st.sgg);
+    svg.innerHTML = paths + outlines.map(x => `<path class="sido" d="${x.d}"/>`).join('') + (sel ? `<path class="sel" d="${sel.d}"/>` : '')
+      + spread(named, 15 * px).map(([t, [x, y]]) => `<text x="${x}" y="${y}" font-size="${13 * px}" stroke-width="${3 * px}">${esc(t)}</text>`).join('');
+    $('back').hidden = !isSido();
+    $('mapTitle').textContent = `${cohort()} ${metric() === 'count' ? '학생 수' : '고3 대비 증감률'}`;
+    const f = metric() === 'count' ? num : x => pct(x).replace('.0', '');
+    const n = breaks.length + 1;
+    $('legend').innerHTML = Array.from({ length: n }, (_, i) => `<span><i style="background:var(--${metric() === 'count' ? 's' : 'd'}${i})"></i>${i ? `${f(breaks[i - 1])}~` : `${f(breaks[0] ?? 0)} 미만`}</span>`).join('');
+  }
+  const center = s => {
+    const fix = { 경기: [330, 262], 충남: [255, 440], 전남: [235, 745], 인천: [205, 235] }[s];
+    if (fix) return fix;
+    const own = areas.filter(a => a.s === s && a.g !== '울릉군');
+    return [0, 1].map(k => own.reduce((t, a) => t + a.c[k], 0) / own.length);
+  };
+  // 이름표가 겹치면 뒤의 것을 뺀다. 지역 이름은 지도 위 설명과 표에서 볼 수 있다
+  function spread(list, size) {
+    const kept = [];
+    for (const [t, c] of list) {
+      const w = t.length * size * 0.95;
+      if (kept.every(([k, p]) => Math.abs(p[1] - c[1]) > size * 1.1 || Math.abs(p[0] - c[0]) > (w + k.length * size * 0.95) / 2)) kept.push([t, c]);
+    }
+    return kept;
+  }
+
+  let shown = [];
+  function drawTable() {
+    const unit = isSido() ? 'sgg' : st.unit;
+    const list = regions(rows, st.year, st.scope, unit), sum = list.reduce((t, r) => t + r.v[st.grade], 0);
+    for (const r of list) { r.n = r.v[st.grade]; r.p = change(r.n, r.v[0]); r.share = sum ? (r.n / sum) * 100 : 0; if (isSido()) r.name = r.g; }
+    shown = list.filter(r => r.name.includes(st.q.trim()));
+    const k = st.sort === 'p' && !st.grade ? 'n' : st.sort, d = st.desc ? -1 : 1;
+    shown.sort((a, b) => (k === 'name' ? a.name.localeCompare(b.name, 'ko') * d : ((a[k] ?? -Infinity) - (b[k] ?? -Infinity)) * d) || a.name.localeCompare(b.name, 'ko'));
+    $('tableTitle').textContent = `${SCOPES[st.scope] ?? st.scope} ${unit === 'sido' ? '시도' : '시군구'}별 ${cohort()}`;
+    $('u-sido').parentElement.hidden = isSido();
+    $('thead').innerHTML = [['name', '지역'], ['n', '학생 수'], ['p', '고3 대비'], ['share', '비중']].filter(c => st.grade || c[0] !== 'p').map(([key, t]) =>
+      `<th scope="col" aria-sort="${k !== key ? 'none' : st.desc ? 'descending' : 'ascending'}"><button type="button" id="s-${key}" data-sort="${key}">${t}${k === key ? (st.desc ? ' ▼' : ' ▲') : ''}</button></th>`).join('');
+    $('tbody').innerHTML = shown.map((r, i) => `<tr class="${st.sgg && r.g === st.sgg ? 'on' : ''}"><td><button type="button" data-row="${i}">${esc(r.name)}</button></td><td>${num(r.n)}</td>${st.grade ? `<td>${pct(r.p)}</td>` : ''}<td>${r.share.toFixed(1)}%</td></tr>`).join('')
+      || '<tr><td colspan="4" style="padding:16px 8px">검색 결과가 없습니다.</td></tr>';
+    $('tableNote').textContent = `${shown.length}개 지역. 이름을 누르면 해당 지역으로 전환됩니다.`;
+  }
+
+  function draw() {
+    const f = document.activeElement?.id;
+    drawFilters(); drawCohort(); drawMap(); drawTable();
+    if (f && document.activeElement?.id !== f) $(f)?.focus({ preventScroll: true });
+  }
+  const pick = (s, g) => (st.scope === s ? set({ sgg: st.sgg === g ? '' : g }) : set({ scope: s, sgg: '', q: '' }));
+
+  $('filters').addEventListener('submit', e => e.preventDefault());
+  $('year').onchange = e => { const y = +e.target.value; set({ year: y, compare: st.compare && st.compare < y ? st.compare : years.filter(x => x < y).at(-1) ?? 0 }); };
+  $('compare').onchange = e => set({ compare: +e.target.value });
+  $('scope').onchange = e => set({ scope: e.target.value, sgg: '', q: '' });
+  $('sgg').onchange = e => set({ sgg: e.target.value });
+  $('reset').onclick = () => set({ ...first });
+  $('back').onclick = () => set({ scope: 'all', sgg: '', q: '' });
+  $('q').oninput = e => set({ q: e.target.value });
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-grade],[data-metric],[data-unit],[data-sort],[data-row],[data-i]');
+    if (!b) return;
+    const d = b.dataset;
+    if (d.grade) set({ grade: +d.grade });
+    else if (d.metric) set({ metric: d.metric });
+    else if (d.unit) set({ unit: d.unit });
+    else if (d.sort) set({ sort: d.sort, desc: st.sort === d.sort ? !st.desc : d.sort !== 'name' });
+    else if (d.i) pick(areas[+d.i].s, areas[+d.i].g);
+    else if (d.row) { const r = shown[+d.row]; if (r.g) set(isSido() ? { sgg: st.sgg === r.g ? '' : r.g } : { scope: r.s, sgg: r.g, q: '' }); else set({ scope: r.s, sgg: '', q: '' }); }
+  });
+  $('copy').onclick = async () => {
+    const text = [['시도', '시군구', ...GRADES.map((g, i) => `${g}(${entryYear(st.year, i)})`)], ...shown.map(r => [r.s, r.g, ...r.v])].map(r => r.join('\t')).join('\n');
+    try { await navigator.clipboard.writeText(text); $('copy').textContent = '복사됨'; } catch { $('copy').textContent = '복사 실패'; }
+    setTimeout(() => { $('copy').textContent = '표 복사'; }, 1800);
+  };
+  const tip = $('tip');
+  $('map').addEventListener('pointermove', e => {
+    const r = tips.get(e.target.dataset?.i);
+    tip.hidden = !r;
+    if (!r) return;
+    tip.innerHTML = `<b>${esc(r.name)}</b>${cohort()} ${num(r.v[st.grade])}명<br>고3 대비 ${pct(change(r.v[st.grade], r.v[0]))}`;
+    tip.style.left = `${Math.max(8, Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8))}px`;
+    tip.style.top = `${e.clientY + 18 + tip.offsetHeight > innerHeight ? e.clientY - tip.offsetHeight - 10 : e.clientY + 18}px`;
+  });
+  $('map').addEventListener('pointerleave', () => { tip.hidden = true; });
+  let width = 0;
+  const resize = new ResizeObserver(() => { const w = $('map').clientWidth; if (w !== width) { width = w; drawMap(); } });
+  draw();
+  resize.observe($('map'));
+}
+
+Promise.all([load('students.json'), load('map.json')]).then(([r, m]) => start(r, m)).catch(e => {
+  console.error(e);
+  $('finding').textContent = '자료를 불러오지 못했습니다. 새로고침해 주세요.';
+});
