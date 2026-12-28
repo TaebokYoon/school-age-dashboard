@@ -5,7 +5,7 @@ const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const num = n => n.toLocaleString('ko-KR');
 const pct = p => (p === null ? '–' : `${p > 0 ? '+' : p < 0 ? '−' : ''}${Math.abs(p).toFixed(1)}%`);
 const KEY = 'school-age-dashboard';
-const DIVERGE = [-45, -30, -15, 0, 15, 30, 45];
+const DIVERGE = [-40, -25, -10, 0, 10, 25, 40];
 const SCOPES = { all: '전국', capital: '수도권', other: '비수도권' };
 
 async function load(name) {
@@ -193,6 +193,9 @@ function start(rows, shapes) {
   function play() {
     if (raf) return stop();
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches; // 움직임 줄이기 설정이면 한 해씩 넘긴다
+    // 학생 수 색은 지역 간 규모 차이(수백 배)에 묻혀 학년도별 변화(수십 %)가 드러나지 않는다.
+    // 그래서 재생할 때는 각 지역의 고3 대비 증감률로 칠한다
+    st.metric = 'change';
     pos = st.grade >= 11 ? 0 : st.grade; st.grade = pos;
     let last = performance.now();
     const step = now => {
