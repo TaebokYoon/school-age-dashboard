@@ -47,3 +47,18 @@ export function quantiles(values, n) {
 }
 
 export const bin = (x, breaks) => breaks.filter(b => x >= b).length;
+
+/** 색 기준점: 값들의 분위수(ps는 0~1). 항상 커지도록 맞춘다 */
+export function knots(values, ps) {
+  const a = [...values].sort((x, z) => x - z);
+  const k = ps.map(p => a[Math.min(a.length - 1, Math.floor(p * a.length))] ?? 0);
+  for (let i = 1; i < k.length; i++) if (k[i] <= k[i - 1]) k[i] = k[i - 1] + 1e-6;
+  return k;
+}
+
+/** 값이 기준점 사이 어디쯤인지(0 ~ 기준점 수−1, 소수). 범위를 벗어나면 양 끝 */
+export function scalePos(x, ks) {
+  if (x <= ks[0]) return 0;
+  for (let i = 1; i < ks.length; i++) if (x < ks[i]) return i - 1 + (x - ks[i - 1]) / (ks[i] - ks[i - 1]);
+  return ks.length - 1;
+}

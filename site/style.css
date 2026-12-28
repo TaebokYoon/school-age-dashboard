@@ -50,12 +50,12 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:36px 40p
 #back{position:absolute;top:0;left:0}
 #now{position:absolute;top:0;right:0;margin:0;text-align:right;pointer-events:none;line-height:1.3}
 #now b{display:block;font-size:clamp(24px,3vw,34px);font-variant-numeric:tabular-nums}#now span{font-size:14px;color:var(--mute)}
-.playrow{display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap;margin-bottom:10px}.playrow .note{margin:0;flex:1 1 200px}
+.playrow{display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap;margin-bottom:10px}#seek{flex:1 1 160px;padding:0;border:0;accent-color:var(--bar)}
 #play{background:var(--field);color:#fff;border-color:var(--field);font-weight:600;min-width:132px}
-#areas path{transition:fill .7s}
+#areas path{transition:fill .4s}#map.playing #areas path{transition:none}
 @media(prefers-reduced-motion:reduce){#areas path{transition:none}}
-#legend{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
-#legend i{display:block;height:12px;margin-bottom:4px}
+#legend{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
+#legend i{display:block;height:12px;margin-bottom:4px}#legend div{display:flex;justify-content:space-between}
 .tools{display:flex;gap:8px;margin-bottom:8px}.tools input{flex:1}
 .scroll{overflow:auto;height:590px;border-block:1px solid var(--line)}
 table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}

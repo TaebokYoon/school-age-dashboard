@@ -34,12 +34,12 @@
       <div class="seg" role="group" aria-label="지도 표시 값">
         <button type="button" id="m-count" data-metric="count">학생 수</button><button type="button" id="m-change" data-metric="change">고3 대비 증감</button>
       </div></div>
-    <div class="playrow"><button type="button" id="play">▶ 연도별 재생</button><span class="note">입학 학년도를 차례로 넘기며 지도 색이 바뀝니다. 색 기준은 모든 학년도에 같습니다.</span></div>
+    <div class="playrow"><button type="button" id="play">▶ 연도별 재생</button><input type="range" id="seek" min="0" max="11" step="0.01" value="0" aria-label="입학 학년도"></div>
     <div id="mapBox"><svg id="map" role="img" aria-label="시군구별 색칠 지도. 같은 값을 옆의 표에서 볼 수 있습니다."></svg>
       <button type="button" id="back" hidden>전국 보기</button>
       <p id="now" aria-live="off"><b id="nowYear"></b><span id="nowCount"></span></p></div>
     <div id="legend"></div>
-    <p class="note">울릉도와 독도는 육지 가까이 옮겨 그렸습니다.</p>
+    <p class="note">색 기준은 모든 학년도에 같습니다. 재생하거나 막대를 끌면 학년도 사이는 인원을 이어서 보여줍니다. 울릉도와 독도는 육지 가까이 옮겨 그렸습니다.</p>
   </section>
 
   <section class="list">

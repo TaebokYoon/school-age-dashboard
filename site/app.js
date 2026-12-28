@@ -1,11 +1,11 @@
-import { GRADES, entryYear, inScope, total, change, align, regions, quantiles, bin } from './model.js';
+import { GRADES, entryYear, inScope, total, change, align, regions, knots, scalePos } from './model.js';
 
 const $ = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const num = n => n.toLocaleString('ko-KR');
 const pct = p => (p === null ? '–' : `${p > 0 ? '+' : p < 0 ? '−' : ''}${Math.abs(p).toFixed(1)}%`);
 const KEY = 'school-age-dashboard';
-const DIVERGE = [-45, -25, -10, 10, 25, 45];
+const DIVERGE = [-45, -30, -15, 0, 15, 30, 45];
 const SCOPES = { all: '전국', capital: '수도권', other: '비수도권' };
 
 async function load(name) {
@@ -19,7 +19,8 @@ function start(rows, shapes) {
   const sidos = [...new Set(rows.map(r => r.s))];
   const areas = shapes.filter(s => s.g), outlines = shapes.filter(s => !s.g);
   const first = { year: years[0], compare: years.at(-1), scope: 'all', sgg: '', grade: 0, metric: 'count', unit: 'sido', sort: 'n', desc: true, q: '' };
-  let st = { ...first }, timer = 0;
+  let st = { ...first };
+  let raf = 0, pos = null; // 재생 중이면 raf≠0, pos는 학년 위치(0=고3 … 11=초1, 소수)
   try { st = clean({ ...first, ...JSON.parse(localStorage.getItem(KEY)) }); } catch { /* 저장값 없음 */ }
 
   // 저장된 값이 지금 자료에 없으면 기본값으로 되돌린다
@@ -42,7 +43,7 @@ function start(rows, shapes) {
   }
   const isSido = () => sidos.includes(st.scope);
   // 고3을 고르면 '고3 대비'는 모두 0%이므로 학생 수만 보여준다
-  const metric = () => (st.grade || timer ? st.metric : 'count');
+  const metric = () => (st.grade || raf ? st.metric : 'count');
   const place = () => (st.sgg && st.sgg !== st.scope ? `${st.scope} ${st.sgg}` : SCOPES[st.scope] ?? st.scope);
   const options = (list, now) => list.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(now) ? ' selected' : ''}>${esc(t)}</option>`).join('');
   const cohort = () => `${GRADES[st.grade]}(${entryYear(st.year, st.grade)}학년도)`;
@@ -55,7 +56,7 @@ function start(rows, shapes) {
     $('sgg').innerHTML = options([['', isSido() ? '전체' : '시도를 먼저 선택'], ...list], st.sgg);
     $('sgg').disabled = !isSido();
     for (const b of document.querySelectorAll('[data-metric]')) b.setAttribute('aria-pressed', b.dataset.metric === metric());
-    $('m-change').disabled = !st.grade && !timer;
+    $('m-change').disabled = !st.grade && !raf;
     for (const b of document.querySelectorAll('[data-unit]')) b.setAttribute('aria-pressed', b.dataset.unit === st.unit);
     if ($('q').value !== st.q) $('q').value = st.q;
   }
@@ -86,26 +87,41 @@ function start(rows, shapes) {
     return t;
   }
 
-  let tips = new Map();
+  let tips = new Map(), paint = () => {};
   function drawMap() {
     const data = regions(rows, st.year, 'all', 'sgg');
-    const value = r => (metric() === 'count' ? r.v[st.grade] : change(r.v[st.grade], r.v[0]));
+    const count = metric() === 'count', ramp = count ? 's' : 'd';
     const inside = data.filter(r => inScope(r, st.scope));
-    // 색 구간은 12개 학년 전체로 정한다. 학년(연도)을 바꿔도 같은 색이 같은 인원을 뜻한다
-    const breaks = metric() === 'count' ? quantiles(inside.flatMap(r => r.v), 6) : DIVERGE;
-    const color = x => (x === null ? 'var(--none)' : `var(--${metric() === 'count' ? 's' : 'd'}${bin(x, breaks)})`);
+    // 색 기준점은 12개 학년 전체로 정한다. 학년도를 넘겨도 같은 색이 같은 인원을 뜻한다
+    const ks = count ? knots(inside.flatMap(r => r.v), [0, 0.2, 0.4, 0.6, 0.8, 0.97]) : DIVERGE;
+    // 기준점 사이 값은 두 단계 색을 섞는다. 그래서 인원이 조금 변하면 색도 조금 변한다
+    const color = x => {
+      if (x === null) return 'var(--none)';
+      const p = scalePos(x, ks), i = Math.min(Math.floor(p), ks.length - 2);
+      return `color-mix(in oklab, var(--${ramp}${i}), var(--${ramp}${i + 1}) ${((p - i) * 100).toFixed(1)}%)`;
+    };
     const by = new Map(data.map(r => [`${r.s}|${r.g}`, r]));
-    tips = new Map();
     const svg = $('map');
-    // 경계는 한 번만 그리고 색만 바꾼다. 그래야 재생할 때 색이 부드럽게 변한다
     if (!svg.firstChild) svg.innerHTML = `<g id="areas">${areas.map((a, i) => `<path class="a" data-i="${i}" d="${a.d}"/>`).join('')}</g><g id="over"></g>`;
-    const els = $('areas').children;
-    areas.forEach((a, i) => {
-      const r = by.get(`${a.s}|${a.g}`);
+    const els = $('areas').children, list = areas.map(a => by.get(`${a.s}|${a.g}`));
+    tips = new Map();
+    list.forEach((r, i) => {
       if (r) tips.set(String(i), r);
       els[i].classList.toggle('out', !(r && inScope(r, st.scope)));
-      els[i].style.fill = r ? color(value(r)) : 'var(--none)';
     });
+    const totals = total(rows, st.year, st.scope, st.sgg);
+    // 학년 위치 p에 맞춰 색과 숫자만 바꾼다. 재생 중에는 매 화면마다 불린다
+    paint = p => {
+      const i = Math.min(Math.floor(p), 10), f = p - i, g = Math.round(p);
+      const mix = v => v[i] + (v[i + 1] - v[i]) * f;
+      list.forEach((r, k) => { els[k].style.fill = r ? color(count ? mix(r.v) : change(mix(r.v), r.v[0])) : 'var(--none)'; });
+      $('nowYear').textContent = `${entryYear(st.year, g)}학년도`;
+      $('nowCount').textContent = `현재 ${GRADES[g]} · ${num(totals[g])}명`;
+      $('seek').value = p;
+      $('seek').setAttribute('aria-valuetext', `${entryYear(st.year, g)}학년도, 현재 ${GRADES[g]}`);
+      $('mapTitle').textContent = `${cohort()} ${count ? '학생 수' : '고3 대비 증감률'}`;
+    };
+    paint(pos ?? st.grade);
     // 지도 범위: 시도를 고르면 확대, 전국·권역은 전체
     const o = isSido() ? outlines.find(x => x.s === st.scope).b : [0, 0, Math.max(...outlines.map(x => x.b[2])), 1000];
     // 인천은 먼 섬을 빼고 확대한다
@@ -118,14 +134,10 @@ function start(rows, shapes) {
     $('over').innerHTML = outlines.map(x => `<path class="sido" d="${x.d}"/>`).join('') + (sel ? `<path class="sel" d="${sel.d}"/>` : '')
       + spread(named, 15 * px).map(([t, [x, y]]) => `<text x="${x}" y="${y}" font-size="${13 * px}" stroke-width="${3 * px}">${esc(t)}</text>`).join('');
     $('back').hidden = !isSido();
-    $('nowYear').textContent = `${entryYear(st.year, st.grade)}학년도`;
-    $('nowCount').textContent = `현재 ${GRADES[st.grade]} · ${num(total(rows, st.year, st.scope, st.sgg)[st.grade])}명`;
-    $('play').textContent = timer ? '■ 정지' : '▶ 연도별 재생';
-    $('play').setAttribute('aria-pressed', !!timer);
-    $('mapTitle').textContent = `${cohort()} ${metric() === 'count' ? '학생 수' : '고3 대비 증감률'}`;
-    const f = metric() === 'count' ? num : x => pct(x).replace('.0', '');
-    const n = breaks.length + 1;
-    $('legend').innerHTML = Array.from({ length: n }, (_, i) => `<span><i style="background:var(--${metric() === 'count' ? 's' : 'd'}${i})"></i>${i ? `${f(breaks[i - 1])}~` : `${f(breaks[0] ?? 0)} 미만`}</span>`).join('');
+    $('play').textContent = raf ? '■ 정지' : '▶ 연도별 재생';
+    $('play').setAttribute('aria-pressed', !!raf);
+    const f = count ? x => num(Math.round(x)) : x => pct(x).replace('.0', '');
+    $('legend').innerHTML = `<i style="background:linear-gradient(to right,${ks.map((_, i) => `var(--${ramp}${i})`).join(',')})"></i><div>${ks.map((k, i) => `<span>${f(k)}${i === ks.length - 1 ? ' 이상' : !count && !i ? ' 이하' : ''}</span>`).join('')}</div>`;
   }
   const center = s => {
     const fix = { 경기: [330, 262], 충남: [255, 440], 전남: [235, 745], 인천: [205, 235] }[s];
@@ -165,12 +177,33 @@ function start(rows, shapes) {
     drawFilters(); drawCohort(); drawMap(); drawTable();
     if (f && document.activeElement?.id !== f) $(f)?.focus({ preventScroll: true });
   }
-  // 재생: 고3(가장 가까운 학년도)부터 초1까지 한 학년도씩 넘긴다
-  function stop() { clearInterval(timer); timer = 0; }
+  // 재생: 고3(가장 가까운 학년도)부터 초1까지 끊김 없이 흘러가며, 학년도 사이는 인원을 이어서 계산한다
+  function stop() {
+    if (!raf) return;
+    cancelAnimationFrame(raf); raf = 0;
+    $('map').classList.remove('playing');
+    const g = Math.round(pos); pos = null;
+    set({ grade: g });
+  }
+  function moveTo(p) { // 막대와 표는 학년이 바뀔 때만 다시 그린다
+    pos = p;
+    const g = Math.round(p);
+    if (g !== st.grade) { st.grade = g; drawCohort(); drawTable(); }
+  }
   function play() {
-    if (timer) { stop(); return draw(); }
-    timer = setInterval(() => { if (st.grade >= 11) stop(); else st.grade += 1; set({}); if (st.grade >= 11) { stop(); draw(); } }, 1300);
-    set({ grade: st.grade >= 11 ? 0 : st.grade });
+    if (raf) return stop();
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches; // 움직임 줄이기 설정이면 한 해씩 넘긴다
+    pos = st.grade >= 11 ? 0 : st.grade; st.grade = pos;
+    let last = performance.now();
+    const step = now => {
+      moveTo(Math.min(11, pos + Math.min(now - last, 100) / 1100)); last = now;
+      paint(still ? Math.round(pos) : pos);
+      if (pos >= 11) return stop();
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    $('map').classList.add('playing');
+    draw();
   }
   const pick = (s, g) => (st.scope === s ? set({ sgg: st.sgg === g ? '' : g }) : set({ scope: s, sgg: '', q: '' }));
 
@@ -181,6 +214,17 @@ function start(rows, shapes) {
   $('sgg').onchange = e => set({ sgg: e.target.value });
   $('reset').onclick = () => { stop(); set({ ...first }); };
   $('play').onclick = play;
+  $('seek').oninput = e => { // 끌어서 원하는 학년도로
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    $('map').classList.add('playing');
+    moveTo(+e.target.value); paint(pos);
+  };
+  $('seek').onchange = () => { $('map').classList.remove('playing'); const g = Math.round(pos ?? st.grade); pos = null; set({ grade: g }); };
+  $('seek').onkeydown = e => {
+    const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+    if (!d) return;
+    e.preventDefault(); stop(); set({ grade: Math.max(0, Math.min(11, st.grade + d)) });
+  };
   $('back').onclick = () => set({ scope: 'all', sgg: '', q: '' });
   $('q').oninput = e => set({ q: e.target.value });
   document.addEventListener('click', e => {

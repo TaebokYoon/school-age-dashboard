@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { total, align, change, regions, quantiles, bin, entryYear } from '../site/model.js';
+import { total, align, change, regions, quantiles, bin, entryYear, knots, scalePos } from '../site/model.js';
 
 const read = f => JSON.parse(readFileSync(new URL(`../site/${f}`, import.meta.url)));
 const rows = read('students.json'), map = read('map.json');
@@ -39,4 +39,13 @@ test('증감률과 구간', () => {
   assert.equal(change(5, 0), null);
   assert.equal(bin(10, [5, 10]), 2);
   assert.deepEqual(quantiles([1, 1, 1, 1], 4), []);
+});
+test('색 기준점과 위치', () => {
+  assert.deepEqual(knots([5, 1, 3, 2, 4], [0, 0.5, 0.99]), [1, 3, 5]);
+  const flat = knots([7, 7, 7], [0, 0.5, 0.9]);
+  assert.ok(flat[0] < flat[1] && flat[1] < flat[2]);
+  assert.equal(scalePos(0, [1, 3, 5]), 0);
+  assert.equal(scalePos(2, [1, 3, 5]), 0.5);
+  assert.equal(scalePos(4, [1, 3, 5]), 1.5);
+  assert.equal(scalePos(99, [1, 3, 5]), 2);
 });
