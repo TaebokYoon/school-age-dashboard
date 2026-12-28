@@ -5,6 +5,7 @@ const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const num = n => n.toLocaleString('ko-KR');
 const pct = p => (p === null ? '–' : `${p > 0 ? '+' : p < 0 ? '−' : ''}${Math.abs(p).toFixed(1)}%`);
 const KEY = 'school-age-dashboard';
+const STEPS = 11;
 const DIVERGE = [-40, -25, -10, 0, 10, 25, 40];
 const SCOPES = { all: '전국', capital: '수도권', other: '비수도권' };
 
@@ -93,15 +94,20 @@ function start(rows, shapes) {
     const count = metric() === 'count', ramp = count ? 's' : 'd';
     const inside = data.filter(r => inScope(r, st.scope));
     // 색 기준점은 12개 학년 전체로 정한다. 학년도를 넘겨도 같은 색이 같은 인원을 뜻한다
-    const ks = count ? knots(inside.flatMap(r => r.v), [0, 0.2, 0.4, 0.6, 0.8, 0.97]) : DIVERGE;
+    // 학생 수는 11단계로 나눈다. 지역 간 규모 차이가 커서 이어진 색으로는 학년도별 변화가 보이지 않기 때문이다.
+    // 단계를 넘는 지역만 색이 바뀌고(CSS로 서서히), 증감률은 이어진 색으로 칠한다
+    const ks = count ? knots(inside.flatMap(r => r.v), Array.from({ length: STEPS }, (_, i) => i / STEPS)) : DIVERGE;
+    const step = c => `color-mix(in oklab, var(--s${c >> 1}), var(--s${Math.min(5, (c >> 1) + 1)}) ${c % 2 * 50}%)`;
     // 기준점 사이 값은 두 단계 색을 섞는다. 그래서 인원이 조금 변하면 색도 조금 변한다
     const color = x => {
       if (x === null) return 'var(--none)';
+      if (count) return step(Math.floor(scalePos(x, ks)));
       const p = scalePos(x, ks), i = Math.min(Math.floor(p), ks.length - 2);
       return `color-mix(in oklab, var(--${ramp}${i}), var(--${ramp}${i + 1}) ${((p - i) * 100).toFixed(1)}%)`;
     };
     const by = new Map(data.map(r => [`${r.s}|${r.g}`, r]));
     const svg = $('map');
+    svg.classList.toggle('steps', count);
     if (!svg.firstChild) svg.innerHTML = `<g id="areas">${areas.map((a, i) => `<path class="a" data-i="${i}" d="${a.d}"/>`).join('')}</g><g id="over"></g>`;
     const els = $('areas').children, list = areas.map(a => by.get(`${a.s}|${a.g}`));
     tips = new Map();
@@ -137,7 +143,9 @@ function start(rows, shapes) {
     $('play').textContent = raf ? '■ 정지' : '▶ 연도별 재생';
     $('play').setAttribute('aria-pressed', !!raf);
     const f = count ? x => num(Math.round(x)) : x => pct(x).replace('.0', '');
-    $('legend').innerHTML = `<i style="background:linear-gradient(to right,${ks.map((_, i) => `var(--${ramp}${i})`).join(',')})"></i><div>${ks.map((k, i) => `<span>${f(k)}${i === ks.length - 1 ? ' 이상' : !count && !i ? ' 이하' : ''}</span>`).join('')}</div>`;
+    $('legend').innerHTML = count
+      ? `<div class="sw">${ks.map((_, c) => `<i style="background:${step(c)}"></i>`).join('')}</div><div class="sw">${ks.map((k, c) => `<span>${c % 2 ? '' : f(k) + (c === STEPS - 1 ? '~' : '')}</span>`).join('')}</div>`
+      : `<i style="background:linear-gradient(to right,${ks.map((_, i) => `var(--d${i})`).join(',')})"></i><div>${ks.map((k, i) => `<span>${f(k)}${i === ks.length - 1 ? ' 이상' : !i ? ' 이하' : ''}</span>`).join('')}</div>`;
   }
   const center = s => {
     const fix = { 경기: [330, 262], 충남: [255, 440], 전남: [235, 745], 인천: [205, 235] }[s];
@@ -193,9 +201,6 @@ function start(rows, shapes) {
   function play() {
     if (raf) return stop();
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches; // 움직임 줄이기 설정이면 한 해씩 넘긴다
-    // 학생 수 색은 지역 간 규모 차이(수백 배)에 묻혀 학년도별 변화(수십 %)가 드러나지 않는다.
-    // 그래서 재생할 때는 각 지역의 고3 대비 증감률로 칠한다
-    st.metric = 'change';
     pos = st.grade >= 11 ? 0 : st.grade; st.grade = pos;
     let last = performance.now();
     const step = now => {

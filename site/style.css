@@ -52,10 +52,10 @@ main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:36px 40p
 #now b{display:block;font-size:clamp(24px,3vw,34px);font-variant-numeric:tabular-nums}#now span{font-size:14px;color:var(--mute)}
 .playrow{display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap;margin-bottom:10px}#seek{flex:1 1 160px;padding:0;border:0;accent-color:var(--bar)}
 #play{background:var(--field);color:#fff;border-color:var(--field);font-weight:600;min-width:132px}
-#areas path{transition:fill .4s}#map.playing #areas path{transition:none}
+#areas path{transition:fill .4s}#map.playing:not(.steps) #areas path{transition:none}
 @media(prefers-reduced-motion:reduce){#areas path{transition:none}}
 #legend{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
-#legend i{display:block;height:12px;margin-bottom:4px}#legend div{display:flex;justify-content:space-between}
+#legend i{display:block;height:12px;margin-bottom:4px}#legend div{display:flex;justify-content:space-between}#legend .sw{display:grid;grid-template-columns:repeat(11,minmax(0,1fr));gap:2px}#legend .sw i{margin-bottom:0}#legend .sw span{white-space:nowrap;margin-top:4px}
 .tools{display:flex;gap:8px;margin-bottom:8px}.tools input{flex:1}
 .scroll{overflow:auto;height:590px;border-block:1px solid var(--line)}
 table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
