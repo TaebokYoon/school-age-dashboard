@@ -1,4 +1,4 @@
-import { GRADES, entryYear, inScope, total, change, align, regions, knots, scalePos } from './model.js';
+import { GRADES, FOCUS, entryYear, inScope, total, change, align, regions, knots, scalePos } from './model.js';
 
 const $ = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -7,7 +7,7 @@ const pct = p => (p === null ? '–' : `${p > 0 ? '+' : p < 0 ? '−' : ''}${Mat
 const KEY = 'school-age-dashboard';
 const STEPS = 11;
 const DIVERGE = [-40, -25, -10, 0, 10, 25, 40];
-const SCOPES = { all: '전국', capital: '수도권', other: '비수도권' };
+const SCOPES = { all: '전국', capital: '수도권', other: '비수도권', focus: '서일대 관심지역' };
 
 async function load(name) {
   const r = await fetch(name);
@@ -60,6 +60,7 @@ function start(rows, shapes) {
     $('m-change').disabled = !st.grade && !raf;
     for (const b of document.querySelectorAll('[data-unit]')) b.setAttribute('aria-pressed', b.dataset.unit === st.unit);
     if ($('q').value !== st.q) $('q').value = st.q;
+    $('focus').setAttribute('aria-pressed', st.scope === 'focus');
   }
 
   function drawCohort() {
@@ -129,17 +130,20 @@ function start(rows, shapes) {
     };
     paint(pos ?? st.grade);
     // 지도 범위: 시도를 고르면 확대, 전국·권역은 전체
-    const o = isSido() ? outlines.find(x => x.s === st.scope).b : [0, 0, Math.max(...outlines.map(x => x.b[2])), 1000];
+    const mine = FOCUS.map(n => areas.find(a => `${a.s} ${a.g}` === n)).filter(Boolean); // 이름표는 목록 순서대로 먼저 붙인다
+    const o = isSido() ? outlines.find(x => x.s === st.scope).b
+      : st.scope === 'focus' ? [0, 1].map(k => Math.min(...mine.map(a => a.b[k]))).concat([2, 3].map(k => Math.max(...mine.map(a => a.b[k]))))
+      : [0, 0, Math.max(...outlines.map(x => x.b[2])), 1000];
     // 인천은 먼 섬을 빼고 확대한다
     const x0 = st.scope === '인천' ? Math.max(o[0], 170) : o[0];
     const w = o[2] - x0, h = o[3] - o[1], pad = Math.max(w, h) * 0.04;
     svg.setAttribute('viewBox', `${x0 - pad} ${o[1] - pad} ${w + pad * 2} ${h + pad * 2}`);
     const px = Math.max((w + pad * 2) / svg.clientWidth, (h + pad * 2) / svg.clientHeight) || 1;
-    const named = !isSido() ? outlines.map(x => [x.s, center(x.s)]) : areas.filter(a => a.s === st.scope && a.b[2] - a.b[0] > 40 * px).map(a => [a.g, a.c]);
+    const named = st.scope === 'focus' ? mine.map(a => [a.g, a.c]) : !isSido() ? outlines.map(x => [x.s, center(x.s)]) : areas.filter(a => a.s === st.scope && a.b[2] - a.b[0] > 40 * px).map(a => [a.g, a.c]);
     const sel = areas.find(a => a.s === st.scope && a.g === st.sgg);
     $('over').innerHTML = outlines.map(x => `<path class="sido" d="${x.d}"/>`).join('') + (sel ? `<path class="sel" d="${sel.d}"/>` : '')
       + spread(named, 15 * px).map(([t, [x, y]]) => `<text x="${x}" y="${y}" font-size="${13 * px}" stroke-width="${3 * px}">${esc(t)}</text>`).join('');
-    $('back').hidden = !isSido();
+    $('back').hidden = !isSido() && st.scope !== 'focus';
     $('play').textContent = raf ? '■ 정지' : '▶ 연도별 재생';
     $('play').setAttribute('aria-pressed', !!raf);
     const f = count ? x => num(Math.round(x)) : x => pct(x).replace('.0', '');
@@ -165,14 +169,14 @@ function start(rows, shapes) {
 
   let shown = [];
   function drawTable() {
-    const unit = isSido() ? 'sgg' : st.unit;
+    const unit = isSido() || st.scope === 'focus' ? 'sgg' : st.unit;
     const list = regions(rows, st.year, st.scope, unit), sum = list.reduce((t, r) => t + r.v[st.grade], 0);
     for (const r of list) { r.n = r.v[st.grade]; r.p = change(r.n, r.v[0]); r.share = sum ? (r.n / sum) * 100 : 0; if (isSido()) r.name = r.g; }
     shown = list.filter(r => r.name.includes(st.q.trim()));
     const k = st.sort === 'p' && !st.grade ? 'n' : st.sort, d = st.desc ? -1 : 1;
     shown.sort((a, b) => (k === 'name' ? a.name.localeCompare(b.name, 'ko') * d : ((a[k] ?? -Infinity) - (b[k] ?? -Infinity)) * d) || a.name.localeCompare(b.name, 'ko'));
     $('tableTitle').textContent = `${SCOPES[st.scope] ?? st.scope} ${unit === 'sido' ? '시도' : '시군구'}별 ${cohort()}`;
-    $('u-sido').parentElement.hidden = isSido();
+    $('u-sido').parentElement.hidden = unit === 'sgg' && (isSido() || st.scope === 'focus');
     $('thead').innerHTML = [['name', '지역'], ['n', '학생 수'], ['p', '고3 대비'], ['share', '비중']].filter(c => st.grade || c[0] !== 'p').map(([key, t]) =>
       `<th scope="col" aria-sort="${k !== key ? 'none' : st.desc ? 'descending' : 'ascending'}"><button type="button" id="s-${key}" data-sort="${key}">${t}${k === key ? (st.desc ? ' ▼' : ' ▲') : ''}</button></th>`).join('');
     $('tbody').innerHTML = shown.map((r, i) => `<tr class="${st.sgg && r.g === st.sgg ? 'on' : ''}"><td><button type="button" data-row="${i}">${esc(r.name)}</button></td><td>${num(r.n)}</td>${st.grade ? `<td>${pct(r.p)}</td>` : ''}<td>${r.share.toFixed(1)}%</td></tr>`).join('')
@@ -222,6 +226,13 @@ function start(rows, shapes) {
   $('sgg').onchange = e => set({ sgg: e.target.value });
   $('reset').onclick = () => { stop(); set({ ...first }); };
   $('play').onclick = play;
+  // 관심지역 버튼: 해당 지역으로 좁히고 2027학년도부터 변화를 바로 재생한다
+  $('focus').onclick = () => {
+    stop();
+    if (st.scope === 'focus') return set({ scope: 'all', sgg: '', q: '' });
+    set({ scope: 'focus', sgg: '', q: '', grade: 11 });
+    play();
+  };
   $('seek').oninput = e => { // 끌어서 원하는 학년도로
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
     $('map').classList.add('playing');

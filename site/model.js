@@ -1,12 +1,19 @@
 // 화면과 분리된 계산 함수. tests/model.test.js 에서 검증한다.
 export const GRADES = ['고3', '고2', '고1', '중3', '중2', '중1', '초6', '초5', '초4', '초3', '초2', '초1'];
 export const CAPITAL = ['서울', '인천', '경기'];
+// 서일대 관심지역: 입학홍보처 「입시 분석 결과 보고서」의 출신 고교 지역별 현황에서
+// 최근 2개 학년도(2025·2026) 합격 인원 합계가 100명 이상인 시군구. 매년 보고서가 나오면 이 목록만 고친다.
+export const FOCUS = [
+  '서울 노원구', '서울 중랑구', '서울 강동구', '서울 동대문구', '서울 광진구', '서울 송파구', '서울 성북구', '서울 중구', '서울 도봉구',
+  '경기 남양주시', '경기 의정부시', '경기 고양시', '경기 구리시',
+];
 
 /** 기준연도 y의 i번째 학년(0=고3)이 대학에 들어가는 학년도 */
 export const entryYear = (y, i) => y + 1 + i;
 
-/** 범위: 'all' | 'capital' | 'other' | 시도 이름, g: 시군구 이름(선택) */
+/** 범위: 'all' | 'capital' | 'other' | 'focus' | 시도 이름, g: 시군구 이름(선택) */
 export function inScope(r, scope, g = '') {
+  if (scope === 'focus') return FOCUS.includes(`${r.s} ${r.g}`) && (!g || r.g === g);
   if (scope === 'capital') return CAPITAL.includes(r.s);
   if (scope === 'other') return !CAPITAL.includes(r.s);
   return (scope === 'all' || r.s === scope) && (!g || r.g === g);

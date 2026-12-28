@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { total, align, change, regions, quantiles, bin, entryYear, knots, scalePos } from '../site/model.js';
+import { total, align, change, regions, quantiles, bin, entryYear, knots, scalePos, FOCUS } from '../site/model.js';
 
 const read = f => JSON.parse(readFileSync(new URL(`../site/${f}`, import.meta.url)));
 const rows = read('students.json'), map = read('map.json');
@@ -48,4 +48,10 @@ test('색 기준점과 위치', () => {
   assert.equal(scalePos(2, [1, 3, 5]), 0.5);
   assert.equal(scalePos(4, [1, 3, 5]), 1.5);
   assert.equal(scalePos(99, [1, 3, 5]), 2);
+});
+test('서일대 관심지역 13곳이 모두 자료에 있다', () => {
+  const names = regions(rows, 2026, 'focus', 'sgg').map(r => r.name).sort();
+  assert.deepEqual(names, [...FOCUS].sort());
+  assert.equal(names.length, 13);
+  assert.equal(sum(names.map(n => total(rows, 2026, n.split(' ')[0], n.split(' ')[1])[0])), total(rows, 2026, 'focus')[0]);
 });
