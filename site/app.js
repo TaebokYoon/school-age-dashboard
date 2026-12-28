@@ -19,7 +19,7 @@ function start(rows, shapes) {
   const sidos = [...new Set(rows.map(r => r.s))];
   const areas = shapes.filter(s => s.g), outlines = shapes.filter(s => !s.g);
   const first = { year: years[0], compare: years.at(-1), scope: 'all', sgg: '', grade: 0, metric: 'count', unit: 'sido', sort: 'n', desc: true, q: '' };
-  let st = { ...first };
+  let st = { ...first }, timer = 0;
   try { st = clean({ ...first, ...JSON.parse(localStorage.getItem(KEY)) }); } catch { /* 저장값 없음 */ }
 
   // 저장된 값이 지금 자료에 없으면 기본값으로 되돌린다
@@ -42,7 +42,7 @@ function start(rows, shapes) {
   }
   const isSido = () => sidos.includes(st.scope);
   // 고3을 고르면 '고3 대비'는 모두 0%이므로 학생 수만 보여준다
-  const metric = () => (st.grade ? st.metric : 'count');
+  const metric = () => (st.grade || timer ? st.metric : 'count');
   const place = () => (st.sgg && st.sgg !== st.scope ? `${st.scope} ${st.sgg}` : SCOPES[st.scope] ?? st.scope);
   const options = (list, now) => list.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(now) ? ' selected' : ''}>${esc(t)}</option>`).join('');
   const cohort = () => `${GRADES[st.grade]}(${entryYear(st.year, st.grade)}학년도)`;
@@ -55,7 +55,7 @@ function start(rows, shapes) {
     $('sgg').innerHTML = options([['', isSido() ? '전체' : '시도를 먼저 선택'], ...list], st.sgg);
     $('sgg').disabled = !isSido();
     for (const b of document.querySelectorAll('[data-metric]')) b.setAttribute('aria-pressed', b.dataset.metric === metric());
-    $('m-change').disabled = !st.grade;
+    $('m-change').disabled = !st.grade && !timer;
     for (const b of document.querySelectorAll('[data-unit]')) b.setAttribute('aria-pressed', b.dataset.unit === st.unit);
     if ($('q').value !== st.q) $('q').value = st.q;
   }
@@ -91,28 +91,37 @@ function start(rows, shapes) {
     const data = regions(rows, st.year, 'all', 'sgg');
     const value = r => (metric() === 'count' ? r.v[st.grade] : change(r.v[st.grade], r.v[0]));
     const inside = data.filter(r => inScope(r, st.scope));
-    const breaks = metric() === 'count' ? quantiles(inside.map(value), 6) : DIVERGE;
+    // 색 구간은 12개 학년 전체로 정한다. 학년(연도)을 바꿔도 같은 색이 같은 인원을 뜻한다
+    const breaks = metric() === 'count' ? quantiles(inside.flatMap(r => r.v), 6) : DIVERGE;
     const color = x => (x === null ? 'var(--none)' : `var(--${metric() === 'count' ? 's' : 'd'}${bin(x, breaks)})`);
     const by = new Map(data.map(r => [`${r.s}|${r.g}`, r]));
     tips = new Map();
-    const paths = areas.map((a, i) => {
-      const r = by.get(`${a.s}|${a.g}`), on = r && inScope(r, st.scope);
+    const svg = $('map');
+    // 경계는 한 번만 그리고 색만 바꾼다. 그래야 재생할 때 색이 부드럽게 변한다
+    if (!svg.firstChild) svg.innerHTML = `<g id="areas">${areas.map((a, i) => `<path class="a" data-i="${i}" d="${a.d}"/>`).join('')}</g><g id="over"></g>`;
+    const els = $('areas').children;
+    areas.forEach((a, i) => {
+      const r = by.get(`${a.s}|${a.g}`);
       if (r) tips.set(String(i), r);
-      return `<path class="a${on ? '' : ' out'}" data-i="${i}" d="${a.d}" style="fill:${r ? color(value(r)) : 'var(--none)'}"/>`;
-    }).join('');
+      els[i].classList.toggle('out', !(r && inScope(r, st.scope)));
+      els[i].style.fill = r ? color(value(r)) : 'var(--none)';
+    });
     // 지도 범위: 시도를 고르면 확대, 전국·권역은 전체
     const o = isSido() ? outlines.find(x => x.s === st.scope).b : [0, 0, Math.max(...outlines.map(x => x.b[2])), 1000];
     // 인천은 먼 섬을 빼고 확대한다
     const x0 = st.scope === '인천' ? Math.max(o[0], 170) : o[0];
     const w = o[2] - x0, h = o[3] - o[1], pad = Math.max(w, h) * 0.04;
-    const svg = $('map');
     svg.setAttribute('viewBox', `${x0 - pad} ${o[1] - pad} ${w + pad * 2} ${h + pad * 2}`);
     const px = Math.max((w + pad * 2) / svg.clientWidth, (h + pad * 2) / svg.clientHeight) || 1;
     const named = !isSido() ? outlines.map(x => [x.s, center(x.s)]) : areas.filter(a => a.s === st.scope && a.b[2] - a.b[0] > 40 * px).map(a => [a.g, a.c]);
     const sel = areas.find(a => a.s === st.scope && a.g === st.sgg);
-    svg.innerHTML = paths + outlines.map(x => `<path class="sido" d="${x.d}"/>`).join('') + (sel ? `<path class="sel" d="${sel.d}"/>` : '')
+    $('over').innerHTML = outlines.map(x => `<path class="sido" d="${x.d}"/>`).join('') + (sel ? `<path class="sel" d="${sel.d}"/>` : '')
       + spread(named, 15 * px).map(([t, [x, y]]) => `<text x="${x}" y="${y}" font-size="${13 * px}" stroke-width="${3 * px}">${esc(t)}</text>`).join('');
     $('back').hidden = !isSido();
+    $('nowYear').textContent = `${entryYear(st.year, st.grade)}학년도`;
+    $('nowCount').textContent = `현재 ${GRADES[st.grade]} · ${num(total(rows, st.year, st.scope, st.sgg)[st.grade])}명`;
+    $('play').textContent = timer ? '■ 정지' : '▶ 연도별 재생';
+    $('play').setAttribute('aria-pressed', !!timer);
     $('mapTitle').textContent = `${cohort()} ${metric() === 'count' ? '학생 수' : '고3 대비 증감률'}`;
     const f = metric() === 'count' ? num : x => pct(x).replace('.0', '');
     const n = breaks.length + 1;
@@ -156,6 +165,13 @@ function start(rows, shapes) {
     drawFilters(); drawCohort(); drawMap(); drawTable();
     if (f && document.activeElement?.id !== f) $(f)?.focus({ preventScroll: true });
   }
+  // 재생: 고3(가장 가까운 학년도)부터 초1까지 한 학년도씩 넘긴다
+  function stop() { clearInterval(timer); timer = 0; }
+  function play() {
+    if (timer) { stop(); return draw(); }
+    timer = setInterval(() => { if (st.grade >= 11) stop(); else st.grade += 1; set({}); if (st.grade >= 11) { stop(); draw(); } }, 1300);
+    set({ grade: st.grade >= 11 ? 0 : st.grade });
+  }
   const pick = (s, g) => (st.scope === s ? set({ sgg: st.sgg === g ? '' : g }) : set({ scope: s, sgg: '', q: '' }));
 
   $('filters').addEventListener('submit', e => e.preventDefault());
@@ -163,14 +179,15 @@ function start(rows, shapes) {
   $('compare').onchange = e => set({ compare: +e.target.value });
   $('scope').onchange = e => set({ scope: e.target.value, sgg: '', q: '' });
   $('sgg').onchange = e => set({ sgg: e.target.value });
-  $('reset').onclick = () => set({ ...first });
+  $('reset').onclick = () => { stop(); set({ ...first }); };
+  $('play').onclick = play;
   $('back').onclick = () => set({ scope: 'all', sgg: '', q: '' });
   $('q').oninput = e => set({ q: e.target.value });
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-grade],[data-metric],[data-unit],[data-sort],[data-row],[data-i]');
     if (!b) return;
     const d = b.dataset;
-    if (d.grade) set({ grade: +d.grade });
+    if (d.grade) { stop(); set({ grade: +d.grade }); }
     else if (d.metric) set({ metric: d.metric });
     else if (d.unit) set({ unit: d.unit });
     else if (d.sort) set({ sort: d.sort, desc: st.sort === d.sort ? !st.desc : d.sort !== 'name' });

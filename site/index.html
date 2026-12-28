@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>학령인구 현황</title>
-<meta name="claude:search" content="전국 229개 시군구의 초·중·고 학년별 학생 수를 대학 입학 학년도별로 보여주는 대시보드. 기준연도와 지역을 고르면 막대그래프, 지도, 표가 함께 바뀌고 지난 연도 자료와 비교할 수 있다. 흰 바탕에 파란색 지도와 막대로 구성된 입학자원 분석 화면.">
+<meta name="claude:search" content="전국 229개 시군구의 초·중·고 학년별 학생 수를 대학 입학 학년도별로 보여주는 대시보드. 기준연도와 지역을 고르면 막대그래프, 지도, 표가 함께 바뀌고, 재생 버튼으로 학년도별 지도 색 변화를 차례로 볼 수 있다. 흰 바탕에 파란색 지도와 막대로 구성된 입학자원 분석 화면.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -34,8 +34,10 @@
       <div class="seg" role="group" aria-label="지도 표시 값">
         <button type="button" id="m-count" data-metric="count">학생 수</button><button type="button" id="m-change" data-metric="change">고3 대비 증감</button>
       </div></div>
+    <div class="playrow"><button type="button" id="play">▶ 연도별 재생</button><span class="note">입학 학년도를 차례로 넘기며 지도 색이 바뀝니다. 색 기준은 모든 학년도에 같습니다.</span></div>
     <div id="mapBox"><svg id="map" role="img" aria-label="시군구별 색칠 지도. 같은 값을 옆의 표에서 볼 수 있습니다."></svg>
-      <button type="button" id="back" hidden>전국 보기</button></div>
+      <button type="button" id="back" hidden>전국 보기</button>
+      <p id="now" aria-live="off"><b id="nowYear"></b><span id="nowCount"></span></p></div>
     <div id="legend"></div>
     <p class="note">울릉도와 독도는 육지 가까이 옮겨 그렸습니다.</p>
   </section>
